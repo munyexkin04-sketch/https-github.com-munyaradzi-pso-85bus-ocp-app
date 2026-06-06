@@ -14,12 +14,8 @@ import os
 app = Flask(__name__)
 app.secret_key = 'change_this_to_a_random_secret_key'
 
-# Add additional users here. The key is username and the value is password.
-VALID_USERS = {
-    'admin': 'password123',
-    'user1': 'user1pass',
-    'user2': 'user2pass'
-}
+# Users are loaded from users.json. No default credentials are created by the app.
+VALID_USERS = {}
 
 USERS_FILE = os.path.join(os.path.dirname(__file__), 'users.json')
 
@@ -39,10 +35,12 @@ def load_users():
                 users = json.load(f)
             if isinstance(users, dict):
                 VALID_USERS = users
+            else:
+                VALID_USERS = {}
         except Exception:
-            pass
+            VALID_USERS = {}
     else:
-        save_users()
+        VALID_USERS = {}
 
 
 load_users()
@@ -55,6 +53,9 @@ DEFAULTS = {
     'c1': 2.05,
     'c2': 2.05,
     'qcap_max': 1100.0,
+    'crossover_rate': 0.8,
+    'mutation_rate': 0.1,
+    'river_ratio': 0.1,
     'bus_indices': [3, 39, 2, 18],
     'algorithm': 'PSO',
     'system_id': '85'
@@ -165,6 +166,8 @@ def run_ga(params):
     num_particles = params['num_particles']
     max_iter = params['max_iter']
     qcap_max = params['qcap_max']
+    crossover_rate = params.get('crossover_rate', DEFAULTS['crossover_rate'])
+    mutation_rate = params.get('mutation_rate', DEFAULTS['mutation_rate'])
     dim = len(params['bus_indices'])
     bus_indices = params['bus_indices']
     system_id = params.get('system_id', '85')
@@ -186,13 +189,16 @@ def run_ga(params):
         offspring = []
         for j in range(0, num_particles, 2):
             parent1, parent2 = selected[j], selected[j+1]
-            crossover_point = np.random.randint(1, dim)
-            child1 = np.concatenate([parent1[:crossover_point], parent2[crossover_point:]])
-            child2 = np.concatenate([parent2[:crossover_point], parent1[crossover_point:]])
+            if np.random.rand() < crossover_rate:
+                crossover_point = np.random.randint(1, dim)
+                child1 = np.concatenate([parent1[:crossover_point], parent2[crossover_point:]])
+                child2 = np.concatenate([parent2[:crossover_point], parent1[crossover_point:]])
+            else:
+                child1 = parent1.copy()
+                child2 = parent2.copy()
             offspring.extend([child1, child2])
         offspring = np.array(offspring)
 
-        mutation_rate = 0.1
         for j in range(num_particles):
             if np.random.rand() < mutation_rate:
                 offspring[j] += np.random.normal(0, qcap_max * 0.1, dim)
@@ -231,6 +237,7 @@ def run_wca(params):
     num_particles = params['num_particles']
     max_iter = params['max_iter']
     qcap_max = params['qcap_max']
+    river_ratio = params.get('river_ratio', DEFAULTS['river_ratio'])
     dim = len(params['bus_indices'])
     bus_indices = params['bus_indices']
     system_id = params.get('system_id', '85')
@@ -242,7 +249,7 @@ def run_wca(params):
     gbest_val = fitness[best_idx]
     convergence = [gbest_val]
 
-    n_rivers = max(1, int(0.1 * num_particles))
+    n_rivers = max(1, min(num_particles - 1, int(river_ratio * num_particles)))
     n_streams = num_particles - n_rivers
 
     for i in range(max_iter):
@@ -323,6 +330,9 @@ def parse_form(form):
         'c1': float(form.get('c1', DEFAULTS['c1'])),
         'c2': float(form.get('c2', DEFAULTS['c2'])),
         'qcap_max': float(form.get('qcap_max', DEFAULTS['qcap_max'])),
+        'crossover_rate': float(form.get('crossover_rate', DEFAULTS['crossover_rate'])),
+        'mutation_rate': float(form.get('mutation_rate', DEFAULTS['mutation_rate'])),
+        'river_ratio': float(form.get('river_ratio', DEFAULTS['river_ratio'])),
         'bus_indices': bus_values,
         'algorithm': form.get('algorithm', DEFAULTS['algorithm']),
         'system_id': system_id,

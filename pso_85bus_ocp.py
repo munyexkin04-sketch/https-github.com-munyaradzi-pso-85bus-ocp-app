@@ -60,6 +60,21 @@ pq_load_34 = np.array([
     [32,48,20], [33,32,16], [34,48,20]
 ])
 
+# ==================== 15-BUS SYSTEM ====================
+nt_15 = np.array([
+    [1,1,2,0.0922,0.0470], [2,2,3,0.4930,0.2511], [3,3,4,0.3660,0.1864],
+    [4,4,5,0.3811,0.1941], [5,2,6,0.8190,0.7070], [6,6,7,0.1872,0.6188],
+    [7,7,8,0.7114,0.2351], [8,4,9,1.0300,0.7400], [9,9,10,1.0440,0.7400],
+    [10,10,11,0.1966,0.0650], [11,5,12,0.3744,0.1238], [12,12,13,1.4680,1.1550],
+    [13,8,14,0.5075,0.2585], [14,14,15,0.7837,0.2642]
+])
+
+pq_load_15 = np.array([
+    [2,100,60], [3,90,40], [4,120,80], [5,60,30], [6,300,150],
+    [7,200,100], [8,150,70], [9,210,100], [10,60,20], [11,45,30],
+    [12,60,35], [13,60,35], [14,120,80], [15,60,10]
+])
+
 # ==================== 69-BUS SYSTEM (IEEE) ====================
 nt_69 = np.array([
     [1,1,2,0.0005,0.0012], [2,2,3,0.0005,0.0012], [3,3,4,0.0015,0.0036],
@@ -164,6 +179,15 @@ BUS_SYSTEMS = {
         'base_kva': 100.0,
         'default_buses': [8, 16, 23, 32]
     },
+    '15': {
+        'network': nt_15,
+        'loads': pq_load_15,
+        'num_buses': 15,
+        'num_lines': 14,
+        'base_kv': 11.0,
+        'base_kva': 100.0,
+        'default_buses': [5, 9, 12, 15]
+    },
     '69': {
         'network': nt_69,
         'loads': pq_load_69,
@@ -171,7 +195,7 @@ BUS_SYSTEMS = {
         'num_lines': 68,
         'base_kv': 12.66,
         'base_kva': 100.0,
-        'default_buses': [12, 28, 42, 62]
+        'default_buses': [12, 15, 42, 62]
     },
     '85': {
         'network': nt_85,
@@ -199,9 +223,8 @@ nt = DEFAULT_SYSTEM['network']
 pq_load_data = DEFAULT_SYSTEM['loads']
 
 def load_flow(q_caps, bus_indices=None, system_id='85'):
-    """Calculates total power loss (kW) and bus voltages for specified system"""
+    """Calculates total power loss (kW), bus voltages, and branch power flows for specified system."""
     
-    # Get system configuration
     sys_config = get_system_data(system_id)
     network = sys_config['network']
     loads = sys_config['loads']
@@ -216,110 +239,70 @@ def load_flow(q_caps, bus_indices=None, system_id='85'):
     
     p_load = np.zeros(n_bus)
     q_load = np.zeros(n_bus)
-    
-    # Map load data to bus arrays
     for row in loads:
-        p_load[int(row[0])-1] = row[1]
-        q_load[int(row[0])-1] = row[2]
-        
-    # Apply Capacitor Injections
+        p_load[int(row[0]) - 1] = row[1]
+        q_load[int(row[0]) - 1] = row[2]
+    
     for idx, bus_no in enumerate(bus_indices):
         q_load[int(bus_no) - 1] -= q_caps[idx]
     
-    # P.U. Conversion
     P = p_load / base_kva
     Q = q_load / base_kva
     R = network[:, 3] / z_base
     X = network[:, 4] / z_base
-    
-    V = np.ones(n_bus)
-    pl_loss = np.zeros(n_lines)
-    P_br = np.zeros(n_lines)
-    Q_br = np.zeros(n_lines)
-    
-    # BFS Iterations
-    for _ in range(4):
-        # Calculate Branch Power flows (Backward)
-        for i in range(n_lines-1, -1, -1):
-            t_bus = int(network[i, 2]) - 1
-            P_br[i] = P[t_bus] + np.sum(P_br[network[:, 1] == (t_bus + 1)])
-            Q_br[i] = Q[t_bus] + np.sum(Q_br[network[:, 1] == (t_bus + 1)])
-            
-        # Calculate Voltages (Forward)
-        for i in range(n_lines):
-            f_bus = int(network[i, 1]) - 1
-            t_bus = int(network[i, 2]) - 1
-            vs = V[f_bus]
-            
-            # BFS logic
-            A = (P_br[i]*R[i] + Q_br[i]*X[i]) - 0.5 * (vs**2)
-            B = np.sqrt(np.maximum(0, A**2 - (R[i]**2 + X[i]**2)*(P_br[i]**2 + Q_br[i]**2)))
-            V[t_bus] = np.sqrt(np.maximum(0, B - A))
-            
-            # Branch Loss
-            pl_loss[i] = R[i] * (P_br[i]**2 + Q_br[i]**2) / (V[t_bus]**2)
-            
-    return np.sum(pl_loss) * base_kva, V, P_br * base_kva, Q_br * base_kva
-    
-    # Get system configuration
-    sys_config = get_system_data(system_id)
-    network = sys_config['network']
-    loads = sys_config['loads']
-    n_bus = sys_config['num_buses']
-    n_lines = sys_config['num_lines']
-    base_kv = sys_config['base_kv']
-    base_kva = sys_config['base_kva']
-    z_base = (base_kv**2 * 1000) / base_kva
-    
-    if bus_indices is None:
-        bus_indices = sys_config['default_buses']
-    
-    p_load = np.zeros(n_bus)
-    q_load = np.zeros(n_bus)
-    
-    # Map load data to bus arrays
-    for row in loads:
-        p_load[int(row[0])-1] = row[1]
-        q_load[int(row[0])-1] = row[2]
-        
-    # Apply Capacitor Injections
-    for idx, bus_no in enumerate(bus_indices):
-        q_load[int(bus_no) - 1] -= q_caps[idx]
-    
-    # P.U. Conversion
-    P = p_load / base_kva
-    Q = q_load / base_kva
-    R = network[:, 3] / z_base
-    X = network[:, 4] / z_base
-    
-    V = np.ones(n_bus)
-    pl_loss = np.zeros(n_lines)
-    
-    # BFS Iterations
-    for _ in range(4):
-        # Calculate Branch Power flows (Backward)
-        P_br = np.zeros(n_lines)
-        Q_br = np.zeros(n_lines)
-        for i in range(n_lines-1, -1, -1):
-            t_bus = int(network[i, 2]) - 1
-            P_br[i] = P[t_bus] + np.sum(P_br[network[:, 1] == (t_bus + 1)])
-            Q_br[i] = Q[t_bus] + np.sum(Q_br[network[:, 1] == (t_bus + 1)])
-            
-        # Calculate Voltages (Forward)
-        for i in range(n_lines):
-            f_bus = int(network[i, 1]) - 1
-            t_bus = int(network[i, 2]) - 1
-            vs = V[f_bus]
-            
-            # BFS logic
-            A = (P_br[i]*R[i] + Q_br[i]*X[i]) - 0.5 * (vs**2)
-            B = np.sqrt(np.maximum(0, A**2 - (R[i]**2 + X[i]**2)*(P_br[i]**2 + Q_br[i]**2)))
-            V[t_bus] = np.sqrt(np.maximum(0, B - A))
-            
-            # Branch Loss
-            pl_loss[i] = R[i] * (P_br[i]**2 + Q_br[i]**2) / (V[t_bus]**2)
-            
-    return np.sum(pl_loss) * base_kva, V
+    f_bus = network[:, 1].astype(int) - 1
+    t_bus = network[:, 2].astype(int) - 1
+
+    V = np.ones(n_bus, dtype=complex)
+    pl_loss = np.zeros(n_lines, dtype=float)
+    I_br = np.zeros(n_lines, dtype=complex)
+
+    children = {bus: [] for bus in range(n_bus)}
+    for idx, parent in enumerate(f_bus):
+        children[parent].append(idx)
+
+    bus_depth = np.zeros(n_bus, dtype=int)
+    queue = [0]
+    while queue:
+        node = queue.pop(0)
+        for branch_idx in children[node]:
+            child = t_bus[branch_idx]
+            bus_depth[child] = bus_depth[node] + 1
+            queue.append(child)
+    branch_depth = bus_depth[t_bus]
+    backward_order = np.argsort(-branch_depth)
+    forward_order = np.argsort(branch_depth)
+
+    for _ in range(50):
+        V_prev = V.copy()
+        I_load = np.zeros(n_bus, dtype=complex)
+        for bus in range(1, n_bus):
+            if np.abs(V[bus]) < 1e-6:
+                V[bus] = 1.0 + 0j
+            S_bus = P[bus] + 1j * Q[bus]
+            I_load[bus] = np.conj(S_bus / V[bus])
+
+        I_br.fill(0.0)
+        for idx in backward_order:
+            node = t_bus[idx]
+            I_br[idx] = I_load[node] + np.sum(I_br[children[node]])
+
+        for idx in forward_order:
+            sending = f_bus[idx]
+            receiving = t_bus[idx]
+            V[receiving] = V[sending] - (R[idx] + 1j * X[idx]) * I_br[idx]
+
+        if np.max(np.abs(V - V_prev)) < 1e-6:
+            break
+
+    for idx in range(n_lines):
+        pl_loss[idx] = R[idx] * (np.abs(I_br[idx]) ** 2) * base_kva
+
+    S_br = V[f_bus] * np.conj(I_br)
+    P_branch = S_br.real
+    Q_branch = S_br.imag
+
+    return np.sum(pl_loss), np.abs(V), P_branch, Q_branch
 
 
 def get_bus_layout(network):

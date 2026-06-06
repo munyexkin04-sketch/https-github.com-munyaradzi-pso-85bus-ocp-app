@@ -12,7 +12,7 @@
     <header class="hero">
       <div>
         <p class="eyebrow">Smart Power Optimization</p>
-        <h1>Multi-Bus Capacitor Placement (33/34/69/85-Bus)</h1>
+        <h1>Multi-Bus Capacitor Placement (15/33/34/69/85-Bus)</h1>
         <p class="hero-copy">Use PSO, GA, or WCA algorithms across different distribution systems to find optimal capacitor settings.</p>
       </div>
       <div>
@@ -30,9 +30,34 @@
       <section class="panel grid-2">
         <div class="card card-soft">
           <h2>Simulation Controls</h2>
-          <form method="post" class="form-grid">
+          <form method="post" class="form-grid" id="optimizationForm">
+            <div style="grid-column: 1 / -1;">
+              <label style="margin-bottom: 12px; display: block; font-weight: 600; color: var(--text);">Algorithm</label>
+              <div class="algo-buttons">
+                <button type="button" class="algo-btn {% if params.algorithm == 'PSO' %}algo-active{% endif %}" data-algo="PSO">PSO</button>
+                <button type="button" class="algo-btn {% if params.algorithm == 'GA' %}algo-active{% endif %}" data-algo="GA">GA</button>
+                <button type="button" class="algo-btn {% if params.algorithm == 'WCA' %}algo-active{% endif %}" data-algo="WCA">WCA</button>
+              </div>
+              <input type="hidden" name="algorithm" value="{{ params.algorithm }}" id="algorithmInput" />
+            </div>
+            <div id="algorithmOptions" style="grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem;">
+              <div id="psOptions" class="algo-option-panel" style="display: none;">
+                <label>Velocity limit<input type="number" name="v_max" min="1" step="0.1" value="{{ params.v_max }}" /></label>
+                <label>Inertia (w)<input type="number" name="w" min="0" step="0.01" value="{{ params.w }}" /></label>
+                <label>C1<input type="number" name="c1" min="0" step="0.01" value="{{ params.c1 }}" /></label>
+                <label>C2<input type="number" name="c2" min="0" step="0.01" value="{{ params.c2 }}" /></label>
+              </div>
+              <div id="gaOptions" class="algo-option-panel" style="display: none;">
+                <label>Crossover rate<input type="number" name="crossover_rate" min="0" max="1" step="0.01" value="{{ params.crossover_rate }}" /></label>
+                <label>Mutation rate<input type="number" name="mutation_rate" min="0" max="1" step="0.01" value="{{ params.mutation_rate }}" /></label>
+              </div>
+              <div id="wcaOptions" class="algo-option-panel" style="display: none;">
+                <label>River ratio<input type="number" name="river_ratio" min="0.01" max="0.5" step="0.01" value="{{ params.river_ratio }}" /></label>
+              </div>
+            </div>
             <label>Bus System
               <select name="system_id" id="systemSelector">
+                <option value="15" {% if params.system_id == '15' %}selected{% endif %}>15-Bus</option>
                 <option value="33" {% if params.system_id == '33' %}selected{% endif %}>33-Bus IEEE</option>
                 <option value="34" {% if params.system_id == '34' %}selected{% endif %}>34-Bus IEEE</option>
                 <option value="69" {% if params.system_id == '69' %}selected{% endif %}>69-Bus IEEE</option>
@@ -42,23 +67,10 @@
             <label>Particles<input type="number" name="num_particles" min="2" value="{{ params.num_particles }}" /></label>
             <label>Iterations<input type="number" name="max_iter" min="1" value="{{ params.max_iter }}" /></label>
             <label>Max capacitor kVAR<input type="number" name="qcap_max" min="1" step="1" value="{{ params.qcap_max }}" /></label>
-            <label>Velocity limit<input type="number" name="v_max" min="1" step="0.1" value="{{ params.v_max }}" /></label>
-            <label>Inertia (w)<input type="number" name="w" min="0" step="0.01" value="{{ params.w }}" /></label>
-            <label>C1<input type="number" name="c1" min="0" step="0.01" value="{{ params.c1 }}" /></label>
-            <label>C2<input type="number" name="c2" min="0" step="0.01" value="{{ params.c2 }}" /></label>
             <div id="busInputs">
               {% for i in range(params.bus_indices | length) %}
               <label>Bus {{ i+1 }}<input type="number" name="bus{{ i+1 }}" min="1" value="{{ params.bus_indices[i] }}" /></label>
               {% endfor %}
-            </div>
-            <div style="grid-column: 1 / -1;">
-              <label style="margin-bottom: 12px; display: block; font-weight: 600; color: var(--text);">Algorithm</label>
-              <div class="algo-buttons">
-                <button type="button" class="algo-btn {% if params.algorithm == 'PSO' %}algo-active{% endif %}" data-algo="PSO">PSO</button>
-                <button type="button" class="algo-btn {% if params.algorithm == 'GA' %}algo-active{% endif %}" data-algo="GA">GA</button>
-                <button type="button" class="algo-btn {% if params.algorithm == 'WCA' %}algo-active{% endif %}" data-algo="WCA">WCA</button>
-              </div>
-              <input type="hidden" name="algorithm" value="{{ params.algorithm }}" id="algorithmInput" />
             </div>
             <button class="btn btn-primary" type="submit" style="grid-column: 1 / -1;">Run Optimization</button>
           </form>
@@ -190,9 +202,10 @@
   <script>
     // System configurations for bus inputs
     const systemBuses = {
+      '15': { default_buses: [5, 9, 12, 15], num_buses: 15 },
       '33': { default_buses: [6, 14, 24, 30], num_buses: 33 },
       '34': { default_buses: [8, 16, 23, 32], num_buses: 34 },
-      '69': { default_buses: [12, 28, 42, 62], num_buses: 69 },
+      '69': { default_buses: [12, 15, 42, 62], num_buses: 69 },
       '85': { default_buses: [3, 39, 2, 18], num_buses: 85 }
     };
 
@@ -239,20 +252,33 @@
       }
     });
 
+    function updateAlgorithmOptions(selectedAlgo) {
+      const psOptions = document.getElementById('psOptions');
+      const gaOptions = document.getElementById('gaOptions');
+      const wcaOptions = document.getElementById('wcaOptions');
+
+      psOptions.style.display = selectedAlgo === 'PSO' ? 'grid' : 'none';
+      gaOptions.style.display = selectedAlgo === 'GA' ? 'grid' : 'none';
+      wcaOptions.style.display = selectedAlgo === 'WCA' ? 'grid' : 'none';
+    }
+
     // Handle algorithm button selection
     document.querySelectorAll('.algo-btn').forEach(btn => {
       btn.addEventListener('click', function(e) {
         e.preventDefault();
-        
-        // Update hidden input
-        document.getElementById('algorithmInput').value = this.dataset.algo;
-        
-        // Update button styles
+        const algo = this.dataset.algo;
+        document.getElementById('algorithmInput').value = algo;
+
         document.querySelectorAll('.algo-btn').forEach(b => {
           b.classList.remove('algo-active');
         });
         this.classList.add('algo-active');
+        updateAlgorithmOptions(algo);
       });
+    });
+
+    document.addEventListener('DOMContentLoaded', function() {
+      updateAlgorithmOptions(document.getElementById('algorithmInput').value);
     });
   </script>
 </body>
